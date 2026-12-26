@@ -93,6 +93,8 @@ services:
         meta: ../meta
     environment:
       PLUGIN_API_KEY: ${MANGABAKA_PLUGIN_KEY}
+    # On solver too: the plugin calls the challenge solver itself.
+    networks: [default, solver]
     volumes:
       # The downloaded dump lives here (about 4 GB with the default variant).
       - mangabaka:/data
@@ -140,7 +142,7 @@ services:
       # The browser for sources that need a WebView (profile webview). Empty
       # means off.
       MIHON_WEBVIEW_URL: ${MIHON_WEBVIEW_URL:-}
-    networks: [default, webview]
+    networks: [default, webview, solver]
     secrets:
       - mihon_admin_token
       - mihon_secret_key
@@ -248,6 +250,8 @@ services:
       PANELARR_OIDC_ADMIN_GROUPS: ${PANELARR_OIDC_ADMIN_GROUPS:-}
       PANELARR_OIDC_LOCAL_LOGIN: ${PANELARR_OIDC_LOCAL_LOGIN:-}
       PANELARR_OIDC_LOGOUT: ${PANELARR_OIDC_LOGOUT:-}
+    # On solver too: Settings tests a solver from here.
+    networks: [default, solver]
     volumes:
       - panelarr-config:/config
       # The library. To keep it on the host instead, use e.g. /srv/panelarr/library:/data.
@@ -260,13 +264,17 @@ services:
   # geo-blocks. Configure them in meta's and mihon-source's admin
   # (Integrations): solver http://flaresolverr:8191, proxy http://gluetun:8888.
   # ---------------------------------------------------------------------------
+  # FlareSolverr opens pages of the sites it solves for, so it has a network of
+  # its own, without the database and meta. It shares it with what calls it
+  # (mihon-source, meta's plugin, the server's solver test) and with gluetun.
   flaresolverr:
     profiles: [solver]
     image: ghcr.io/flaresolverr/flaresolverr:latest
     environment:
       LOG_LEVEL: info
+    networks: [solver]
     restart: unless-stopped
-    # No published port: only meta and mihon-source use it.
+    # No published port.
 
   gluetun:
     profiles: [vpn]
@@ -274,8 +282,9 @@ services:
     cap_add: [NET_ADMIN]
     devices:
       - /dev/net/tun:/dev/net/tun
-    # On webview too: the browser connects to a source's proxy itself.
-    networks: [default, webview]
+    # On webview and solver too: the browser and the solver connect to a proxy
+    # themselves.
+    networks: [default, webview, solver]
     environment:
       # Your VPN provider's settings: see README.md and
       # https://github.com/qdm12/gluetun-wiki for your provider.
@@ -307,6 +316,8 @@ networks:
   default: {}
   # Only the browser, mihon-source and gluetun.
   webview: {}
+  # The solver, mihon-source, meta-mangabaka, the server and gluetun.
+  solver: {}
 
 secrets:
   mihon_admin_token:
