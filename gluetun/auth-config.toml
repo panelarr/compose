@@ -1,6 +1,7 @@
 # gluetun's control server (port 8000): every route is closed. Without this
 # file, gluetun answers some routes without a login, such as the ones that stop
-# or restart the VPN, and a page in the webview browser can reach them.
+# or restart the VPN, and a page in the webview browser or one the challenge
+# solver opens can reach them.
 #
 # If you use the control server, replace this with your own roles (see
 # https://github.com/qdm12/gluetun-wiki), and don't give a route that changes

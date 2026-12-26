@@ -21,7 +21,7 @@ Optional, as profiles:
 | `vpn` | `gluetun` | A VPN connection offered as an HTTP proxy to the other services |
 | `webview` | `webview` | A headless Chromium for Mihon sources that need a WebView |
 
-Ports are published on **127.0.0.1 only**. Nothing else is published: the database, the plugins, the search engines, the browser and the other helpers are reachable only inside the stack's network.
+Ports are published on **127.0.0.1 only**. Nothing else is published: the database, the plugins, the search engines, the browser and the other helpers are reachable only inside the stack's networks.
 
 This folder expects the Panelarr checkouts next to it (`../meta`, `../meta-mangabaka`, `../mihon-source`, `../source-mihon`, `../source-api`, `../server`, `../web`): images are built from them until they are published. The server's image embeds the web app from `../web/dist`.
 
@@ -84,9 +84,14 @@ meta builds the index in the background on first start and answers from PostgreS
 
 **A challenge solver.** `docker compose --profile solver up -d`, then in meta's and mihon-source's admin (**Integrations**) add a solver at `http://flaresolverr:8191`, put it on a network profile and assign it.
 
+The solver opens pages of the sites it solves for, so it has a network of its own, `solver`, with mihon-source, meta's MangaBaka plugin, the server (which tests solvers from its settings) and gluetun on it. Pages opened by the solver can reach the server's login but not the database or meta. They can also reach mihon-source and the plugin (their APIs need a key), gluetun's proxy when it runs, the internet, and most likely your LAN and whatever this machine serves to it. Create your admin account (step 6) before you use the solver: until there is one, whoever reaches the server can create it.
+
+- **Updating from a version without this network:** run `docker compose up -d` with every profile you use, or set `COMPOSE_PROFILES`. With `--profile solver` alone while gluetun is running, gluetun isn't recreated, and solving through its proxy fails until you name `vpn` too. If you leave out `solver` while a solver is running, it keeps working but stays on the old network, without any warning, and its pages still reach the database and meta.
+- **Containers of your own** that call the solver join `solver` as well as `default` (in `compose.override.yaml`: `networks: [default, solver]`). A proxy of your own that the solver uses joins `solver` and not `default`: on `default` it would connect the two networks, and a page the solver opens through it could reach the database and meta.
+
 **A VPN as a proxy.** Fill in your provider's settings in `.env` (see `.env.example` and the [gluetun wiki](https://github.com/qdm12/gluetun-wiki)), then `docker compose --profile vpn up -d`. In meta's and mihon-source's admin, use the proxy `http://gluetun:8888` in a network profile for the providers and sources that should go through the VPN. A solver that should solve from the VPN's address too goes on the same profile.
 
-**What gluetun is closed to.** gluetun's proxy and control server are used by whatever can reach gluetun, which includes pages in the `webview` browser. Two files in `gluetun/` limit them:
+**What gluetun is closed to.** gluetun's proxy and control server are used by whatever can reach gluetun, which includes pages in the `webview` browser and pages opened by the challenge solver, so both files below matter even without `webview`. Two files in `gluetun/` limit them:
 
 - `auth-config.toml` closes every route of the control server (port 8000): each answers `401`. Without it, a web page could stop or restart the VPN.
 - `post-rules.txt` stops gluetun from opening connections outside the tunnel to `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`. So the proxy is not a way to the database, meta, the server, the browser's DevTools port or other private addresses.
@@ -94,11 +99,17 @@ meta builds the index in the background on first start and answers from PostgreS
 What this doesn't cover:
 
 - IPv6, and Docker networks with addresses outside those three ranges.
-- Services reached directly, without gluetun: see the webview profile below.
+- Services reached directly, without gluetun: see the challenge solver above and the webview profile below.
 
-The rules also apply to what you might want to reach: a VPN server with a private address, or a private subnet you allowed with `FIREWALL_OUTBOUND_SUBNETS`, no longer works. Remove the matching line, knowing that this opens the range to the proxy.
+The rules also apply to what you might want to reach: a VPN server with a private address, or a private subnet you allowed with `FIREWALL_OUTBOUND_SUBNETS`, no longer works. For a VPN server on a private address, add this as the last line of `gluetun/post-rules.txt`, with its address and port, and recreate gluetun (`docker compose --profile vpn up -d --force-recreate gluetun`). It opens that one destination only:
 
-If you have your own gluetun `auth/config.toml` or `post-rules.txt` (in a `compose.override.yaml`), a mount of yours at the same path replaces the file here: merge the two. The same applies if you use the control server from another container, which now needs a role of yours.
+```
+iptables -I OUTPUT -o eth+ -d <server address>/32 -p udp --dport <port> -j ACCEPT
+```
+
+For anything else, remove the matching line, knowing that this opens the range to the proxy.
+
+If you have your own gluetun `auth/config.toml` or `post-rules.txt` (in a `compose.override.yaml`), a mount of yours at the same path replaces the file here: merge the two. If you mount a whole folder at `/gluetun` or `/iptables`, the files here still win; mount your own file at the exact path. If another container of yours uses the control server, give it a role in your own `auth/config.toml` (merged as above), because the file here closes every route.
 
 **A browser for sources that need a WebView.** Some Mihon sources only work with a browser engine. This runs a headless Chromium that mihon-source drives; without it, and by default, those sources fail and everything else works. It needs a mihon-source checkout at commit `c8fd649` or newer (`git -C ../mihon-source pull`).
 
@@ -122,8 +133,8 @@ What to know before you turn it on:
 - **Memory:** plan for up to 1 GB more (the container's limit). It takes about 110 MB idle, and about 500 MB was measured with two heavy pages.
 - **Its port stays internal.** The browser's DevTools port (9222) has no login: whoever reaches it controls the browser and everything open in it. Don't publish it or put it behind a reverse proxy.
 - **It runs pages from the sites of your sources**, so it has a network of its own, `webview`, with only mihon-source and gluetun on it: no database, meta or server. This doesn't cut it off from everything: its pages can reach the internet, mihon-source (whose admin and API need a token), gluetun's proxy when it runs, and most likely your LAN and whatever this machine serves to it, such as Panelarr with `APP_BIND=0.0.0.0`. Restrict that in your firewall if it matters.
-- **With the `vpn` profile**, gluetun is on both networks. What keeps that from undoing the separation is described above, under "What gluetun is closed to".
-- **Proxies:** the browser connects to a source's proxy itself, so that proxy must be reachable from the `webview` network. `http://gluetun:8888` is. A proxy of your own that runs as a container has to join `webview` too.
+- **With the `vpn` profile**, gluetun is on the browser's network and the others. What keeps that from undoing the separation is described above, under "What gluetun is closed to".
+- **Proxies:** the browser connects to a source's proxy itself, so that proxy must be reachable from the `webview` network. `http://gluetun:8888` is. A proxy of your own that runs as a container joins `webview` too, and not `default`: on `default` it would connect the browser to the database and meta. If the solver uses it as well, it also joins `solver`.
 - WebRTC in this browser is limited to proxied UDP (`--force-webrtc-ip-handling-policy`), so that pages can't send traffic around a source's proxy.
 
 Several profiles combine: `docker compose --profile solver --profile vpn up -d`. Set `COMPOSE_PROFILES=solver,vpn` in `.env` to make them the default.
