@@ -153,7 +153,9 @@ services:
 
   # The optional browser of mihon-source. Anyone who reaches its DevTools port
   # controls it (there is no login): it is never published, and it has its own
-  # network, without the database, meta and the server.
+  # network, without the database, meta and the server. gluetun (profile vpn) is
+  # on both networks; its firewall rules below keep its proxy from connecting
+  # the two.
   webview:
     <<: *hardened
     profiles: [webview]
@@ -284,11 +286,21 @@ services:
       OPENVPN_USER: ${OPENVPN_USER:-}
       OPENVPN_PASSWORD: ${OPENVPN_PASSWORD:-}
       SERVER_COUNTRIES: ${VPN_SERVER_COUNTRIES:-}
-      # Offer the tunnel as an HTTP proxy on gluetun:8888, inside this network only.
+      # Offer the tunnel as an HTTP proxy on gluetun:8888. Not published: only the
+      # stack's networks reach it.
       HTTPPROXY: "on"
       HTTPPROXY_STEALTH: "on"
       HTTPPROXY_USER: ${GLUETUN_PROXY_USER:-}
       HTTPPROXY_PASSWORD: ${GLUETUN_PROXY_PASSWORD:-}
+    # The proxy and the control server run inside gluetun, so the networks alone
+    # don't separate what reaches them. If you have gluetun files of your own at
+    # these two paths (compose.override.yaml), merge these into them.
+    volumes:
+      # Closes every route of the control server (port 8000).
+      - ./gluetun/auth-config.toml:/gluetun/auth/config.toml:ro
+      # No new connections from gluetun, and so from its proxy, to private
+      # IPv4 addresses outside the tunnel.
+      - ./gluetun/post-rules.txt:/iptables/post-rules.txt:ro
     restart: unless-stopped
 
 networks:

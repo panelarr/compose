@@ -86,6 +86,20 @@ meta builds the index in the background on first start and answers from PostgreS
 
 **A VPN as a proxy.** Fill in your provider's settings in `.env` (see `.env.example` and the [gluetun wiki](https://github.com/qdm12/gluetun-wiki)), then `docker compose --profile vpn up -d`. In meta's and mihon-source's admin, use the proxy `http://gluetun:8888` in a network profile for the providers and sources that should go through the VPN. A solver that should solve from the VPN's address too goes on the same profile.
 
+**What gluetun is closed to.** gluetun's proxy and control server are used by whatever can reach gluetun, which includes pages in the `webview` browser. Two files in `gluetun/` limit them:
+
+- `auth-config.toml` closes every route of the control server (port 8000): each answers `401`. Without it, a web page could stop or restart the VPN.
+- `post-rules.txt` stops gluetun from opening connections outside the tunnel to `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`. So the proxy is not a way to the database, meta, the server, the browser's DevTools port or other private addresses.
+
+What this doesn't cover:
+
+- IPv6, and Docker networks with addresses outside those three ranges.
+- Services reached directly, without gluetun: see the webview profile below.
+
+The rules also apply to what you might want to reach: a VPN server with a private address, or a private subnet you allowed with `FIREWALL_OUTBOUND_SUBNETS`, no longer works. Remove the matching line, knowing that this opens the range to the proxy.
+
+If you have your own gluetun `auth/config.toml` or `post-rules.txt` (in a `compose.override.yaml`), a mount of yours at the same path replaces the file here: merge the two. The same applies if you use the control server from another container, which now needs a role of yours.
+
 **A browser for sources that need a WebView.** Some Mihon sources only work with a browser engine. This runs a headless Chromium that mihon-source drives; without it, and by default, those sources fail and everything else works. It needs a mihon-source checkout at commit `c8fd649` or newer (`git -C ../mihon-source pull`).
 
 To turn it on, add `MIHON_WEBVIEW_URL=http://webview:9222` to `.env`, then:
@@ -107,7 +121,8 @@ What to know before you turn it on:
 
 - **Memory:** plan for up to 1 GB more (the container's limit). It takes about 110 MB idle, and about 500 MB was measured with two heavy pages.
 - **Its port stays internal.** The browser's DevTools port (9222) has no login: whoever reaches it controls the browser and everything open in it. Don't publish it or put it behind a reverse proxy.
-- **It runs pages from the sites of your sources**, so it has a network of its own, `webview`, with only mihon-source and gluetun on it: no database, meta or server. This doesn't cut it off from everything: its pages can reach the internet, mihon-source (whose admin and API need a token), gluetun when it runs (its proxy and control server), and most likely your LAN and whatever this machine serves to it, such as Panelarr with `APP_BIND=0.0.0.0`. Restrict that in your firewall if it matters.
+- **It runs pages from the sites of your sources**, so it has a network of its own, `webview`, with only mihon-source and gluetun on it: no database, meta or server. This doesn't cut it off from everything: its pages can reach the internet, mihon-source (whose admin and API need a token), gluetun's proxy when it runs, and most likely your LAN and whatever this machine serves to it, such as Panelarr with `APP_BIND=0.0.0.0`. Restrict that in your firewall if it matters.
+- **With the `vpn` profile**, gluetun is on both networks. What keeps that from undoing the separation is described above, under "What gluetun is closed to".
 - **Proxies:** the browser connects to a source's proxy itself, so that proxy must be reachable from the `webview` network. `http://gluetun:8888` is. A proxy of your own that runs as a container has to join `webview` too.
 - WebRTC in this browser is limited to proxied UDP (`--force-webrtc-ip-handling-policy`), so that pages can't send traffic around a source's proxy.
 
@@ -158,5 +173,6 @@ Back up the volumes `postgres`, `meta`, `mihon-data`, `panelarr-config` and `pan
 | `generate-secrets.sh` | Creates `.env` and `secrets/` |
 | `.env.example` | Optional settings |
 | `compose.override.yaml` | Your own additions, e.g. the single sign-on secret (not in git) |
+| `gluetun/` | The firewall rules and control server settings of the `vpn` profile |
 | `meta/meta.yaml` | meta's configuration: the MangaBaka provider, its schedule, the duplicates job |
 | `postgres/10-databases.sh` | Creates the roles and databases on the first start |
