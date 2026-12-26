@@ -8,6 +8,8 @@
 #   --profile search-meilisearch   Meilisearch for meta's search (META_SEARCH_BACKEND=meilisearch)
 #   --profile solver               FlareSolverr, for sites behind anti-bot challenges
 #   --profile vpn                  gluetun: a VPN connection offered as an HTTP proxy
+#   --profile webview              headless Chromium, for sources that need a WebView
+#                                  (and MIHON_WEBVIEW_URL in .env)
 #
 # Images are built from the local checkouts next to this folder (../meta,
 # ../meta-mangabaka, ../mihon-source, ../source-mihon, ../source-api,
@@ -135,6 +137,10 @@ services:
       MIHON_ADMIN_TOKEN_FILE: /run/secrets/mihon_admin_token
       MIHON_SECRET_KEY_FILE: /run/secrets/mihon_secret_key
       MIHON_LOG_FORMAT: json
+      # The browser for sources that need a WebView (profile webview). Empty
+      # means off.
+      MIHON_WEBVIEW_URL: ${MIHON_WEBVIEW_URL:-}
+    networks: [default, webview]
     secrets:
       - mihon_admin_token
       - mihon_secret_key
@@ -144,6 +150,43 @@ services:
     pids_limit: 512
     ports:
       - "${ADMIN_BIND:-127.0.0.1}:${MIHON_PORT:-8902}:8902"   # mihon-source's admin UI
+
+  # The optional browser of mihon-source. Anyone who reaches its DevTools port
+  # controls it (there is no login): it is never published, and it has its own
+  # network, without the database, meta and the server. gluetun (profile vpn) is
+  # on both networks; its firewall rules below keep its proxy from connecting
+  # the two.
+  webview:
+    <<: *hardened
+    profiles: [webview]
+    # The version mihon-source is tested with.
+    image: chromedp/headless-shell:158.0.8127.18@sha256:830fa77e0602cb42e5cb2cbd9237ba27b649ad69d5fb82b54713aac8b7ab4f29
+    # Added to the image's own flags. WebRTC must not send UDP around the proxy
+    # of a source.
+    command: ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"]
+    user: "10001:10001"
+    environment:
+      HOME: /tmp
+    tmpfs:
+      - /tmp:rw,size=256m
+    shm_size: 256m
+    mem_limit: 1g
+    pids_limit: 512
+    networks: [webview]
+    healthcheck:
+      # The image has no curl or wget.
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9222 &&
+          printf "GET /json/version HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" >&3 &&
+          timeout 3 head -n1 <&3 | grep -q " 200 "
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
 
   source-mihon:
     <<: *hardened
@@ -231,6 +274,8 @@ services:
     cap_add: [NET_ADMIN]
     devices:
       - /dev/net/tun:/dev/net/tun
+    # On webview too: the browser connects to a source's proxy itself.
+    networks: [default, webview]
     environment:
       # Your VPN provider's settings: see README.md and
       # https://github.com/qdm12/gluetun-wiki for your provider.
@@ -241,12 +286,27 @@ services:
       OPENVPN_USER: ${OPENVPN_USER:-}
       OPENVPN_PASSWORD: ${OPENVPN_PASSWORD:-}
       SERVER_COUNTRIES: ${VPN_SERVER_COUNTRIES:-}
-      # Offer the tunnel as an HTTP proxy on gluetun:8888, inside this network only.
+      # Offer the tunnel as an HTTP proxy on gluetun:8888. Not published: only the
+      # stack's networks reach it.
       HTTPPROXY: "on"
       HTTPPROXY_STEALTH: "on"
       HTTPPROXY_USER: ${GLUETUN_PROXY_USER:-}
       HTTPPROXY_PASSWORD: ${GLUETUN_PROXY_PASSWORD:-}
+    # The proxy and the control server run inside gluetun, so the networks alone
+    # don't separate what reaches them. If you have gluetun files of your own at
+    # these two paths (compose.override.yaml), merge these into them.
+    volumes:
+      # Closes every route of the control server (port 8000).
+      - ./gluetun/auth-config.toml:/gluetun/auth/config.toml:ro
+      # No new connections from gluetun, and so from its proxy, to private
+      # IPv4 addresses outside the tunnel.
+      - ./gluetun/post-rules.txt:/iptables/post-rules.txt:ro
     restart: unless-stopped
+
+networks:
+  default: {}
+  # Only the browser, mihon-source and gluetun.
+  webview: {}
 
 secrets:
   mihon_admin_token:

@@ -1,0 +1,13 @@
+# Extra firewall rules, which gluetun applies after its own. Only lines that
+# start with "iptables" are run.
+#
+# No new connections from gluetun to private addresses on its network
+# interfaces, so that its HTTP proxy is not a way around the stack's networks
+# (to the database, meta, the server or the browser's DevTools port). Replies to
+# connections made to gluetun, and the VPN tunnel itself, are not affected.
+#
+# A VPN endpoint on a private address stops working with these rules. IPv6 and
+# Docker networks outside these ranges are not covered.
+iptables -I OUTPUT -o eth+ -d 10.0.0.0/8 -m conntrack --ctstate NEW -j REJECT
+iptables -I OUTPUT -o eth+ -d 172.16.0.0/12 -m conntrack --ctstate NEW -j REJECT
+iptables -I OUTPUT -o eth+ -d 192.168.0.0/16 -m conntrack --ctstate NEW -j REJECT
