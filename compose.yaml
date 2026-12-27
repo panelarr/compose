@@ -231,6 +231,13 @@ services:
       PANELARR_SECRET_KEY: ${PANELARR_SECRET_KEY:?run ./generate-secrets.sh}
       PANELARR_LOG_FORMAT: json
       PANELARR_BASE_URL: ${PANELARR_BASE_URL:-}
+      # Reverse proxies believed about the client's address. Empty means the
+      # server's default, every private address (README.md, "Reaching Panelarr
+      # from other devices").
+      PANELARR_TRUSTED_PROXIES: ${PANELARR_TRUSTED_PROXIES:-}
+      # The code creating the first account takes. Leave empty and the server
+      # makes one at each start and logs it (README.md, step 6).
+      PANELARR_SETUP_CODE: ${PANELARR_SETUP_CODE:-}
       # Leave both empty to connect meta in the first-run wizard instead
       # (README.md, step 6). The key is a meta client key with the admin scope.
       PANELARR_META_URL: ${PANELARR_META_URL:-}

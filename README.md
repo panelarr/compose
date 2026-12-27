@@ -70,7 +70,13 @@ This folder expects the Panelarr checkouts next to it (`../meta`, `../meta-manga
      docker compose up -d --force-recreate source-mihon
      ```
 
-6. **Panelarr.** Open http://localhost:8900. The first-run wizard creates your admin account and connects the metadata service: URL `http://meta:8901` and the client key from step 4. (Or set `PANELARR_META_URL` and `PANELARR_META_KEY` in `.env` and `docker compose up -d server` to fix the connection in the environment.) Next it offers to add the source plugin: URL `http://source-mihon:8904` and the key in `secrets/source_mihon_api_key.txt` (or later, under Admin → Plugins). Until meta's first sync has finished, Panelarr shows as degraded; that's expected.
+6. **Panelarr.** Open http://localhost:8900. The first-run wizard asks for a **setup code**, so that only someone with access to this machine can create the admin account. The server logs it when it starts:
+
+   ```sh
+   docker compose logs server | grep 'first-run setup code'
+   ```
+
+   Capitals, spaces and dashes don't matter. Until there is an admin, each start makes a new code, so take the newest line. To choose the code yourself (for automated installs), set `PANELARR_SETUP_CODE` in `.env` to a random value of at least 16 characters (spaces and dashes not counted) and run `docker compose up -d server`; the log then only says that it is set. The wizard then creates your admin account and connects the metadata service: URL `http://meta:8901` and the client key from step 4. (Or set `PANELARR_META_URL` and `PANELARR_META_KEY` in `.env` and `docker compose up -d server` to fix the connection in the environment.) Next it offers to add the source plugin: URL `http://source-mihon:8904` and the key in `secrets/source_mihon_api_key.txt` (or later, under Admin → Plugins). Until meta's first sync has finished, Panelarr shows as degraded; that's expected.
 
 ## Optional parts
 
@@ -84,7 +90,7 @@ meta builds the index in the background on first start and answers from PostgreS
 
 **A challenge solver.** `docker compose --profile solver up -d`, then in meta's and mihon-source's admin (**Integrations**) add a solver at `http://flaresolverr:8191`, put it on a network profile and assign it.
 
-The solver opens pages of the sites it solves for, so it has a network of its own, `solver`, with mihon-source, meta's MangaBaka plugin, the server (which tests solvers from its settings) and gluetun on it. Pages opened by the solver can reach the server's login but not the database or meta. They can also reach mihon-source and the plugin (their APIs need a key), gluetun's proxy when it runs, the internet, and most likely your LAN and whatever this machine serves to it. Create your admin account (step 6) before you use the solver: until there is one, whoever reaches the server can create it.
+The solver opens pages of the sites it solves for, so it has a network of its own, `solver`, with mihon-source, meta's MangaBaka plugin, the server (which tests solvers from its settings) and gluetun on it. Pages opened by the solver can reach the server's login but not the database or meta. They can also reach mihon-source and the plugin (their APIs need a key), gluetun's proxy when it runs, the internet, and most likely your LAN and whatever this machine serves to it. Create your admin account (step 6) before you use the solver: until there is one, the setup code is what protects it.
 
 - **Updating from a version without this network:** run `docker compose up -d` with every profile you use, or set `COMPOSE_PROFILES`. With `--profile solver` alone while gluetun is running, gluetun isn't recreated, and solving through its proxy fails until you name `vpn` too. If you leave out `solver` while a solver is running, it keeps working but stays on the old network, without any warning, and its pages still reach the database and meta.
 - **Containers of your own** that call the solver join `solver` as well as `default` (in `compose.override.yaml`: `networks: [default, solver]`). A proxy of your own that the solver uses joins `solver` and not `default`: on `default` it would connect the two networks, and a page the solver opens through it could reach the database and meta.
@@ -141,7 +147,7 @@ Several profiles combine: `docker compose --profile solver --profile vpn up -d`.
 
 ## Reaching Panelarr from other devices
 
-Set `APP_BIND=0.0.0.0` in `.env` and `docker compose up -d server`. Anything beyond your LAN needs TLS: put a reverse proxy in front of port 8900 and set `PANELARR_BASE_URL=https://…`. Keep the admin ports (8901, 8902) local; reach them through SSH or a VPN if needed.
+Set `APP_BIND=0.0.0.0` in `.env` and `docker compose up -d server`. Anything beyond your LAN needs TLS: put a reverse proxy in front of port 8900 and set `PANELARR_BASE_URL=https://…`. Keep the admin ports (8901, 8902) local; reach them through SSH or a VPN if needed. By default Panelarr believes any private address about who the client is, so set `PANELARR_TRUSTED_PROXIES` in `.env` to your reverse proxy's address as the server sees it, or to `none` without a proxy ([what that changes](https://github.com/panelarr/server/blob/main/docs/configuration.md#trusted-proxies)).
 
 ## Single sign-on (optional)
 
