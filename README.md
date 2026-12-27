@@ -73,10 +73,10 @@ This folder expects the Panelarr checkouts next to it (`../meta`, `../meta-manga
 6. **Panelarr.** Open http://localhost:8900. The first-run wizard asks for a **setup code**, so that only someone with access to this machine can create the admin account. The server logs it when it starts:
 
    ```sh
-   docker compose logs server | grep 'setup code'
+   docker compose logs server | grep 'first-run setup code'
    ```
 
-   Capitals, spaces and dashes don't matter. Until there is an admin, each start makes a new code, so take the newest line. To choose the code yourself (for automated installs), set `PANELARR_SETUP_CODE` in `.env` to a random value of at least 8 characters and run `docker compose up -d server`; the log then only says that it is set. The wizard then creates your admin account and connects the metadata service: URL `http://meta:8901` and the client key from step 4. (Or set `PANELARR_META_URL` and `PANELARR_META_KEY` in `.env` and `docker compose up -d server` to fix the connection in the environment.) Next it offers to add the source plugin: URL `http://source-mihon:8904` and the key in `secrets/source_mihon_api_key.txt` (or later, under Admin → Plugins). Until meta's first sync has finished, Panelarr shows as degraded; that's expected.
+   Capitals, spaces and dashes don't matter. Until there is an admin, each start makes a new code, so take the newest line. To choose the code yourself (for automated installs), set `PANELARR_SETUP_CODE` in `.env` to a random value of at least 16 characters (spaces and dashes not counted) and run `docker compose up -d server`; the log then only says that it is set. The wizard then creates your admin account and connects the metadata service: URL `http://meta:8901` and the client key from step 4. (Or set `PANELARR_META_URL` and `PANELARR_META_KEY` in `.env` and `docker compose up -d server` to fix the connection in the environment.) Next it offers to add the source plugin: URL `http://source-mihon:8904` and the key in `secrets/source_mihon_api_key.txt` (or later, under Admin → Plugins). Until meta's first sync has finished, Panelarr shows as degraded; that's expected.
 
 ## Optional parts
 
@@ -147,7 +147,7 @@ Several profiles combine: `docker compose --profile solver --profile vpn up -d`.
 
 ## Reaching Panelarr from other devices
 
-Set `APP_BIND=0.0.0.0` in `.env` and `docker compose up -d server`. Anything beyond your LAN needs TLS: put a reverse proxy in front of port 8900 and set `PANELARR_BASE_URL=https://…`. Keep the admin ports (8901, 8902) local; reach them through SSH or a VPN if needed.
+Set `APP_BIND=0.0.0.0` in `.env` and `docker compose up -d server`. Anything beyond your LAN needs TLS: put a reverse proxy in front of port 8900 and set `PANELARR_BASE_URL=https://…`. Keep the admin ports (8901, 8902) local; reach them through SSH or a VPN if needed. By default Panelarr believes any private address about who the client is, so set `PANELARR_TRUSTED_PROXIES` in `.env` to your reverse proxy's address as the server sees it, or to `none` without a proxy ([what that changes](https://github.com/panelarr/server/blob/main/docs/configuration.md#trusted-proxies)).
 
 ## Single sign-on (optional)
 
